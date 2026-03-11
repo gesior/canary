@@ -77,6 +77,11 @@ void ProtocolStatus::onRecvFirstMessage(NetworkMessage &msg) {
 }
 
 void ProtocolStatus::sendStatusString() {
+	const auto connection = getConnection();
+	if (!connection) {
+		return;
+	}
+
 	const auto output = OutputMessagePool::getOutputMessage();
 
 	setRawMessages(true);
@@ -92,7 +97,13 @@ void ProtocolStatus::sendStatusString() {
 	pugi::xml_node serverinfo = tsqp.append_child("serverinfo");
 	const uint64_t uptime = (OTSYS_TIME() - ProtocolStatus::start) / 1000;
 	serverinfo.append_attribute("uptime") = std::to_string(uptime).c_str();
-	serverinfo.append_attribute("ip") = g_configManager().getString(IP).c_str();
+	if (connection->isOtcProxy()) {
+		serverinfo.append_attribute("ip") = "127.0.0.1";
+	} else if (connection->isHaProxy() || !g_configManager().getString(STATUS_IP).empty()) {
+		serverinfo.append_attribute("ip") = g_configManager().getString(STATUS_IP).c_str();
+	} else {
+		serverinfo.append_attribute("ip") = g_configManager().getString(IP).c_str();
+	}
 	serverinfo.append_attribute("servername") = g_configManager().getString(ConfigKey_t::SERVER_NAME).c_str();
 	serverinfo.append_attribute("port") = std::to_string(g_configManager().getNumber(LOGIN_PORT)).c_str();
 	serverinfo.append_attribute("location") = g_configManager().getString(LOCATION).c_str();
@@ -161,12 +172,23 @@ void ProtocolStatus::sendStatusString() {
 }
 
 void ProtocolStatus::sendInfo(uint16_t requestedInfo, const std::string &characterName) const {
+	const auto connection = getConnection();
+	if (!connection) {
+		return;
+	}
+
 	const auto output = OutputMessagePool::getOutputMessage();
 
 	if (requestedInfo & REQUEST_BASIC_SERVER_INFO) {
 		output->addByte(0x10);
 		output->addString(g_configManager().getString(ConfigKey_t::SERVER_NAME));
-		output->addString(g_configManager().getString(IP));
+		if (connection->isOtcProxy()) {
+			output->addString("127.0.0.1");
+		} else if (connection->isHaProxy() || !g_configManager().getString(STATUS_IP).empty()) {
+			output->addString(g_configManager().getString(STATUS_IP));
+		} else {
+			output->addString(g_configManager().getString(IP));
+		}
 		output->addString(std::to_string(g_configManager().getNumber(LOGIN_PORT)));
 	}
 

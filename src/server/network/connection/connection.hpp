@@ -69,9 +69,14 @@ public:
 	void send(const OutputMessage_ptr &outputMessage);
 
 	uint32_t getIP();
+	bool isOtcProxy() const { return otcProxy; }
+	bool isHaProxy() const { return haProxy; }
 
 private:
 	void parseProxyIdentification(const std::error_code &error);
+	void parseOtcProxyPacket(const std::error_code &error);
+	void parseHaProxyPacket(const std::error_code &error);
+	bool tryParseProxyPacket();
 	void parseHeader(const std::error_code &error);
 	void parsePacket(const std::error_code &error);
 
@@ -104,6 +109,10 @@ private:
 	std::time_t timeConnected = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
 	uint32_t packetsSent = 0;
 	uint32_t ip = 1;
+	uint32_t realIP = 0;
+	bool otcProxy = false;
+	bool haProxy = false;
+	bool receivedFirstHeader = false;
 
 	std::underlying_type_t<ConnectionState_t> connectionState = CONNECTION_STATE_OPEN;
 	bool receivedFirst = false;

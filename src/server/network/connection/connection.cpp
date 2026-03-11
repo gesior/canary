@@ -183,6 +183,72 @@ void Connection::parseProxyIdentification(const std::error_code &error) {
 	acceptInternal(true);
 }
 
+void Connection::parseOtcProxyPacket(const std::error_code &error) {
+	std::scoped_lock lock(connectionLock);
+	readTimer.cancel();
+	if (error) {
+		close(FORCE_CLOSE);
+		return;
+	}
+
+	const uint8_t* msgBuffer = m_msg.getBuffer();
+	realIP = *reinterpret_cast<const uint32_t*>(msgBuffer);
+	otcProxy = true;
+	acceptInternal(true);
+}
+
+void Connection::parseHaProxyPacket(const std::error_code &error) {
+	std::scoped_lock lock(connectionLock);
+	readTimer.cancel();
+	if (error) {
+		close(FORCE_CLOSE);
+		return;
+	}
+
+	const uint8_t* msgBuffer = m_msg.getBuffer();
+	realIP = *reinterpret_cast<const uint32_t*>(&msgBuffer[14]);
+	haProxy = true;
+	acceptInternal(true);
+}
+
+bool Connection::tryParseProxyPacket() {
+	if (receivedFirstHeader) {
+		return false;
+	}
+
+	receivedFirstHeader = true;
+
+	uint16_t size = m_msg.getLengthHeader();
+
+	if (g_configManager().getBoolean(ALLOW_OTC_PROXY) && size == 0xFFFEu) {
+		readTimer.expires_from_now(std::chrono::seconds(CONNECTION_READ_TIMEOUT));
+		readTimer.async_wait([self = std::weak_ptr<Connection>(shared_from_this())](const std::error_code &error) {
+			Connection::handleTimeout(self, error);
+		});
+
+		asio::async_read(socket, asio::buffer(m_msg.getBuffer(), 4),
+			[self = shared_from_this()](const std::error_code &error, std::size_t) {
+				self->parseOtcProxyPacket(error);
+			});
+		return true;
+	}
+
+	if (g_configManager().getBoolean(ALLOW_HAPROXY) && size == 0x0A0Du) {
+		readTimer.expires_from_now(std::chrono::seconds(CONNECTION_READ_TIMEOUT));
+		readTimer.async_wait([self = std::weak_ptr<Connection>(shared_from_this())](const std::error_code &error) {
+			Connection::handleTimeout(self, error);
+		});
+
+		asio::async_read(socket, asio::buffer(m_msg.getBuffer(), 26),
+			[self = shared_from_this()](const std::error_code &error, std::size_t) {
+				self->parseHaProxyPacket(error);
+			});
+		return true;
+	}
+
+	return false;
+}
+
 void Connection::parseHeader(const std::error_code &error) {
 	std::scoped_lock lock(connectionLock);
 	readTimer.cancel();
@@ -194,6 +260,10 @@ void Connection::parseHeader(const std::error_code &error) {
 		close(FORCE_CLOSE);
 		return;
 	} else if (connectionState == CONNECTION_STATE_CLOSED) {
+		return;
+	}
+
+	if (tryParseProxyPacket()) {
 		return;
 	}
 
@@ -355,6 +425,10 @@ void Connection::internalWorker() {
 
 uint32_t Connection::getIP() {
 	std::scoped_lock lock(connectionLock);
+
+	if (otcProxy || haProxy) {
+		return realIP;
+	}
 
 	if (ip == 1) {
 		std::error_code error;

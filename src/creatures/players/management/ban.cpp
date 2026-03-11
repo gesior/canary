@@ -9,11 +9,23 @@
 
 #include "creatures/players/management/ban.hpp"
 
+#include "config/configmanager.hpp"
 #include "database/database.hpp"
 #include "database/databasetasks.hpp"
 #include "utils/tools.hpp"
 
 bool Ban::acceptConnection(uint32_t clientIP) {
+	/*
+	 * With HAProxy/OTCv8 proxy, IP of client is known after establishing TCP connection.
+	 * In moment of connection (acceptConnection), each client has IP 127.0.0.1,
+	 * so we cannot limit number of connections per IP here.
+	 *
+	 * Anyway, use iptables (on HAProxy servers) to limit number of connections per IP, it's much more efficient.
+	 */
+	if (g_configManager().getBoolean(ALLOW_OTC_PROXY) || g_configManager().getBoolean(ALLOW_HAPROXY)) {
+		return true;
+	}
+
 	std::scoped_lock<std::recursive_mutex> lockClass(lock);
 
 	const uint64_t currentTime = OTSYS_TIME();
